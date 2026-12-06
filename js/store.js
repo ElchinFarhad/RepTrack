@@ -1,6 +1,8 @@
 // Data storage: saved on the device (localStorage) and optionally synced
 // to a JSON file in a GitHub repository so it is kept in a real file you can access anywhere.
 
+import { isNative, nativeSet, nativeGet, markNativeReady } from "./native.js";
+
 const KEY = "reptrack.data.v1";
 const SYNC_KEY = "reptrack.sync.v1"; // token + repo settings — never exported or synced
 
@@ -42,8 +44,10 @@ function normalise(d, profileDefaults) {
 }
 
 export function saveLocal(data) {
+  const str = JSON.stringify(data);
+  nativeSet(KEY, str); // iOS app: also keep a copy in the app's native storage
   try {
-    localStorage.setItem(KEY, JSON.stringify(data));
+    localStorage.setItem(KEY, str);
     return true;
   } catch (e) {
     console.warn("save failed", e);
@@ -80,7 +84,19 @@ export function loadSyncSettings() {
 }
 
 export function saveSyncSettings(s) {
-  localStorage.setItem(SYNC_KEY, JSON.stringify(s));
+  const str = JSON.stringify(s);
+  nativeSet(SYNC_KEY, str);
+  try { localStorage.setItem(SYNC_KEY, str); } catch {}
+}
+
+// iOS app: read the native copies (data, GitHub settings, preferences) so nothing is lost
+// even if the WebView storage is ever cleared. Returns null on the website.
+export async function loadNativeCopies() {
+  if (!isNative) return null;
+  const [data, sync, prefs] = await Promise.all([nativeGet(KEY), nativeGet(SYNC_KEY), nativeGet("reptrack.prefs")]);
+  markNativeReady();
+  const parse = (v) => { try { return v ? JSON.parse(v) : null; } catch { return null; } };
+  return { data: parse(data), sync: parse(sync), prefs: parse(prefs) };
 }
 
 function b64encode(str) {

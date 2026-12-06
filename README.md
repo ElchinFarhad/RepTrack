@@ -48,6 +48,50 @@ A mobile-first web app for following a 3-day muscle-gain plan (workouts, supplem
 
 > Keep your logged data in a **private** repo, not in this public app repo.
 
+## iPhone app (iOS)
+
+RepTrack is also a real iOS app. The `ios/` folder is an Xcode project made with [Capacitor](https://capacitorjs.com), which wraps this same web app. In the app:
+- **Your data is stored inside the app**, plus a second copy in the app's native storage (iOS UserDefaults). Cloud save to GitHub works the same as on the web.
+- **Rest-over notification:** when the rest timer ends while your phone is locked or you're in another app, you get a notification with sound.
+- **Vibration** when the rest timer ends.
+- **Beeps play even with the silent switch on**, and your music keeps playing.
+
+### Install on your iPhone (Mac + free Apple ID)
+
+You need a Mac with **Xcode** (free from the App Store) and **Node.js** (LTS from https://nodejs.org).
+
+1. In Terminal:
+
+   ```bash
+   git clone https://github.com/ElchinFarhad/RepTrack.git
+   cd RepTrack
+   npm install
+   npm run ios
+   ```
+
+   This builds the app and opens it in Xcode. The first time, Xcode downloads the Capacitor packages, which takes a minute.
+2. In Xcode:
+   - Click **App** in the left sidebar, then the **App** target, then the **Signing & Capabilities** tab.
+   - Under **Team**, choose **Add an Account…** and sign in with your Apple ID, then pick **"(Your Name) (Personal Team)"**.
+   - If Xcode says the bundle identifier isn't available, change it to something unique, e.g. `io.github.yourname.reptrack`.
+3. Connect your iPhone with a cable, unlock it and tap **Trust**.
+4. On the iPhone, go to **Settings → Privacy & Security → Developer Mode**, turn it **On** and restart the phone. (Developer Mode only appears after the iPhone has been connected to Xcode once.)
+5. In Xcode, pick your iPhone at the top, then press **▶ Run**.
+6. The first time, iPhone says *Untrusted Developer*. Go to **Settings → General → VPN & Device Management**, tap your Apple ID and choose **Trust**. Then open RepTrack.
+
+**Free Apple ID:** the app stops opening after **7 days**. Connect the phone and press **▶ Run** in Xcode again. Your data is kept, because Xcode updates the app in place. Deleting the app deletes its data, unless you use Cloud save.
+
+**Get updates:**
+
+```bash
+git pull
+npm run ios
+```
+
+Then press **▶ Run** in Xcode.
+
+**Moving your data from the web version:** the app and Safari keep separate storage. In the app, go to **Data → ☁ Cloud save** and connect with the same repo and token. Your data will load.
+
 ## Changing the plan
 
 The easiest way to change your workouts is in the app: **Plan → Add, edit or delete workouts**. The original plan (exercises, meals, supplements and texts) is in [`js/plan.js`](js/plan.js). Your logged data is separate and isn't affected by changes to it.

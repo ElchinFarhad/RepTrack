@@ -1,5 +1,6 @@
 import { PLAN } from "./plan.js";
 import * as S from "./store.js";
+import * as N from "./native.js";
 
 /* ================= state ================= */
 let data = S.loadData(PLAN.profileDefaults);
@@ -628,7 +629,7 @@ function renderSettings() {
     <label class="check"><input type="checkbox" data-action="pref-sound" ${prefs.sound ? "checked" : ""}><span>Sound when rest is over (beeps at 3-2-1, alarm at 0)</span></label>
     <button class="btn full" data-action="test-sound">🔊 Test sound</button>
     <p class="small muted">The screen stays on while the timer runs. iPhone: the ring/silent switch must be on ring for sound.</p>`)}
-  ${section("Install on your phone", `<p class="small"><b>iPhone (Safari):</b> Share → <i>Add to Home Screen</i>.<br><b>Android (Chrome):</b> ⋮ menu → <i>Add to Home screen</i> / <i>Install app</i>.<br>It then opens full-screen and works offline.</p>`)}
+  ${N.isNative ? "" : section("Install on your phone", `<p class="small"><b>iPhone (Safari):</b> Share → <i>Add to Home Screen</i>.<br><b>Android (Chrome):</b> ⋮ menu → <i>Add to Home screen</i> / <i>Install app</i>.<br>It then opens full-screen and works offline.</p>`)}
   ${section("Danger zone", `<button class="btn danger" data-action="reset">Erase all data on this device</button>`)}
   <p class="muted small center">RepTrack · ${esc(PLAN.disclaimer)}</p>`;
 }
@@ -698,12 +699,13 @@ function isTyping() { const a = document.activeElement; return a && (a.tagName =
 /* ---- rest timer: beeps on 3-2-1 and a longer alarm at 0, keeps the screen on ---- */
 let restTimer = null, wakeLock = null, audioCtx = null;
 const prefs = (() => { try { return { rest: 90, sound: true, ...JSON.parse(localStorage.getItem("reptrack.prefs") || "{}") }; } catch { return { rest: 90, sound: true }; } })();
-function savePrefs() { try { localStorage.setItem("reptrack.prefs", JSON.stringify(prefs)); } catch {} }
+function savePrefs() { const v = JSON.stringify(prefs); N.nativeSet("reptrack.prefs", v); try { localStorage.setItem("reptrack.prefs", v); } catch {} }
 
 // Must be called from a tap so iPhone allows audio later
 function unlockAudio() {
   try {
-    if (navigator.audioSession) navigator.audioSession.type = "transient"; // plays over music briefly, iOS 16.4+
+    // iOS app sets this natively (plays with the silent switch on, keeps your music playing)
+    if (navigator.audioSession && !N.isNative) navigator.audioSession.type = "transient"; // Safari 16.4+
     audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === "suspended") audioCtx.resume();
     const o = audioCtx.createOscillator(), g = audioCtx.createGain(); // silent blip to unlock
@@ -734,12 +736,14 @@ function stopRest() {
   $("#rest").hidden = true; $("#rest").classList.remove("finished");
   document.body.classList.remove("timer-on");
   keepScreenOn(false);
+  N.cancelRestEnd();
 }
 function startRest(sec = prefs.rest) {
   const el = $("#rest");
   let end = Date.now() + sec * 1000, lastLeft = null;
   unlockAudio();
   keepScreenOn(true);
+  N.scheduleRestEnd(end);
   el.hidden = false; el.classList.remove("finished");
   document.body.classList.add("timer-on");
   clearInterval(restTimer);
@@ -752,8 +756,12 @@ function startRest(sec = prefs.rest) {
       clearInterval(restTimer); restTimer = null;
       $("#rest-time").textContent = "Go! 💪";
       el.classList.add("finished");
-      finishSound();
-      try { navigator.vibrate?.([300, 150, 300, 150, 300]); } catch {}
+      // only beep if we're looking at it now (not when coming back long after; the notification covered that)
+      if (Date.now() - end < 3000) {
+        finishSound();
+        if (!N.vibrate()) try { navigator.vibrate?.([300, 150, 300, 150, 300]); } catch {}
+      }
+      N.cancelRestEnd();
       keepScreenOn(false);
       setTimeout(() => { if (!restTimer) stopRest(); }, 6000);
     }
@@ -764,6 +772,7 @@ function startRest(sec = prefs.rest) {
     if (a === "stop") return stopRest();
     if (!restTimer) return;
     end = Math.max(Date.now() + 1000, end + parseInt(a, 10) * 1000);
+    N.scheduleRestEnd(end);
     tick();
   };
   tick();
@@ -1027,7 +1036,22 @@ document.addEventListener("visibilitychange", () => {
   } else sessionSet("lastSeen", curDate);
 });
 window.addEventListener("online", () => S.syncConfigured(sync) && syncNow());
-if ("serviceWorker" in navigator && location.protocol !== "file:") {
+// iOS app: restore from the native copies (in case the WebView storage was ever cleared)
+S.loadNativeCopies().then((n) => {
+  if (!n) return;
+  let changed = false;
+  if (n.data && n.data.days) {
+    const merged = S.merge(data, n.data, PLAN.profileDefaults);
+    if (S.canonical(merged) !== S.canonical(data)) { data = merged; changed = true; }
+  }
+  S.saveLocal(data); // make sure the native copy exists
+  if (n.sync && !S.syncConfigured(sync) && S.syncConfigured({ ...sync, ...n.sync })) { sync = { ...sync, ...n.sync }; S.saveSyncSettings(sync); changed = true; syncNow(); }
+  else if (S.syncConfigured(sync)) S.saveSyncSettings(sync);
+  if (n.prefs) { let local = {}; try { local = JSON.parse(localStorage.getItem("reptrack.prefs") || "{}"); } catch {} Object.assign(prefs, n.prefs, local); }
+  savePrefs();
+  if (changed && !isTyping()) rerender();
+});
+if (!N.isNative && "serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
     .then((reg) => { reg.update(); document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && reg.update()); })

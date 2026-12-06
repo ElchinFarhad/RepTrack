@@ -1,0 +1,14 @@
+{
+  "appId": "io.github.elchinfarhad.reptrack",
+  "appName": "RepTrack",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "scheme": "RepTrack"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "presentationOptions": []
+    }
+  }
+}
