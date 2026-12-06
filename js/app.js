@@ -1,6 +1,5 @@
 import { PLAN } from "./plan.js";
 import * as S from "./store.js";
-import * as N from "./native.js";
 
 /* ================= state ================= */
 let data = S.loadData(PLAN.profileDefaults);
@@ -86,6 +85,61 @@ function progressionHint(ex, last) {
   if (ex.assisted) return "Hit the top of the range on every set — try a little less assistance.";
   if (ex.bodyweight) return ex.unit === "sec" ? "Hit the top of the range — add a few seconds if it feels solid." : "Hit the top of the range — add reps or slow the tempo.";
   return "Hit the top of the range on every set — increase the load slightly today.";
+}
+
+/* ---- personal records ---- */
+// Higher is better: more weight (less assistance for assisted moves), then more reps
+function setScore(ex, s) { const w = num(s.w) ?? 0, r = num(s.r) ?? 0; return [ex?.assisted ? -w : w, r]; }
+function better(a, b) { return !b || a[0] > b[0] || (a[0] === b[0] && a[1] > b[1]); }
+function bestBefore(exId, k) {
+  const ex = exById(exId);
+  let best = null, bestSet = null, date = null;
+  for (const d of Object.keys(data.days).sort()) {
+    if (d >= k) break;
+    for (const s of data.days[d].ex?.[exId]?.sets || []) {
+      if (!s.done) continue;
+      const sc = setScore(ex, s);
+      if (better(sc, best)) { best = sc; bestSet = s; date = d; }
+    }
+  }
+  return best ? { score: best, set: bestSet, date } : null;
+}
+// index of today's PR set (the best set today, if it beats every earlier session)
+function prSetIndex(exId, k) {
+  const prev = bestBefore(exId, k);
+  if (!prev) return -1;
+  const ex = exById(exId), sets = getDay(k).ex?.[exId]?.sets || [];
+  let idx = -1, best = prev.score;
+  sets.forEach((s, i) => { if (s.done && better(setScore(ex, s), best)) { best = setScore(ex, s); idx = i; } });
+  return idx;
+}
+function fmtSet(s) { return `${num(s.w) ? s.w + " kg × " : ""}${s.r ?? "?"}`; }
+
+/* ---- workout duration ---- */
+function workoutMinutes(day) {
+  if (!day.startedAt) return null;
+  const end = day.finishedAt || day.lastSetAt || day.startedAt;
+  return Math.max(1, Math.round((end - day.startedAt) / 60000));
+}
+
+/* ---- streaks ---- */
+function workoutsPerWeek() { return Math.max(1, Object.values(schedule()).filter((t) => workouts()[t]).length); }
+function weekStreak() {
+  const target = workoutsPerWeek(), today = todayKey();
+  const count = (ws) => { let n = 0; for (let i = 0; i < 7; i++) { const k = addDays(ws, i); if (k <= today && trainedOn(k)) n++; } return n; };
+  let ws = weekStart(today), streak = 0;
+  if (count(ws) >= target) streak++;
+  ws = addDays(ws, -7);
+  while (count(ws) >= target) { streak++; ws = addDays(ws, -7); }
+  return streak;
+}
+function suppStreak() {
+  const core = PLAN.supplements.filter((s) => !s.optional);
+  const all = (k) => core.every((s) => getDay(k).supp?.[s.id]);
+  let k = todayKey(), streak = 0;
+  if (!all(k)) k = addDays(k, -1);
+  while (all(k)) { streak++; k = addDays(k, -1); }
+  return streak;
 }
 
 function dayNutrition(day) {
@@ -199,11 +253,13 @@ function renderWorkout(k, type) {
   const exHtml = w.exercises.map((e) => renderExercise(k, e)).join("");
   const done = isWorkoutDone(k);
   if (!w.exercises.length) return section(esc(w.name), `<p class="muted">No exercises in this workout yet.</p><button class="btn btn-primary full" data-action="edit-open">Add exercises</button>`);
+  const mins = workoutMinutes(day);
   return section(`${esc(w.name)} <span class="muted small">${esc(w.focus || "")}</span>`,
     `<details class="warmup" ${Object.keys(day.warmup || {}).length < PLAN.warmup.length ? "open" : ""}><summary>Warm-up</summary>${warm}</details>
      ${exHtml}
      <label class="field"><span>Workout notes</span><textarea data-field="workoutNotes" rows="2" placeholder="How did it feel? Shoulder OK?">${esc(day.workoutNotes || "")}</textarea></label>
-     <button class="btn ${done ? "btn-done" : "btn-primary"} full" data-action="finish">${done ? "✓ Workout complete" : "Mark workout complete"}</button>`
+     <button class="btn ${done ? "btn-done" : "btn-primary"} full" data-action="finish">${done ? "✓ Workout complete" : "Mark workout complete"}</button>`,
+    mins ? `<span class="duration" title="From your first set to your ${day.finishedAt ? "finish" : "latest set"}">⏱ ${mins} min</span>` : ""
   );
 }
 
@@ -219,12 +275,15 @@ function renderExercise(k, e) {
   const doneCount = sets.filter((s) => s.done).length;
   const lastTxt = last ? `Last (${fmtDate(last.date, { day: "numeric", month: "short" })}): ` + last.sets.map((s) => `${num(s.w) != null ? s.w + "×" : ""}${s.r ?? "?"}`).join(", ") : "No previous log yet";
 
+  const pr = prSetIndex(e.id, k);
   const rows = sets.map((s, i) => {
-    const ls = last?.sets[i] || last?.sets[last.sets.length - 1];
+    // suggestion: today's previous set if done (so a weight change carries over), else last session
+    const prevToday = i > 0 && sets[i - 1].done ? sets[i - 1] : null;
+    const ls = prevToday || last?.sets[i] || last?.sets[last.sets.length - 1];
     const phW = ls && num(ls.w) != null ? ls.w : (e.bodyweight ? "0" : "");
     const phR = ls && num(ls.r) != null ? ls.r : String(e.max);
     return `<div class="set-row ${s.done ? "done" : ""}">
-      <span class="set-n">${i + 1}</span>
+      <span class="set-n">${i === pr ? '<span class="pr" title="Personal record">🏆</span>' : i + 1}</span>
       <input inputmode="decimal" class="in" data-set="${e.id}" data-i="${i}" data-k="w" value="${esc(s.w ?? "")}" placeholder="${esc(phW)}" aria-label="Set ${i + 1} ${wLabel}">
       <span class="unit">${wLabel}</span>
       <input inputmode="numeric" class="in" data-set="${e.id}" data-i="${i}" data-k="r" value="${esc(s.r ?? "")}" placeholder="${esc(phR)}" aria-label="Set ${i + 1} ${rLabel}">
@@ -233,7 +292,7 @@ function renderExercise(k, e) {
     </div>`;
   }).join("");
 
-  return `<div class="exercise ${doneCount >= e.sets ? "complete" : ""}">
+  return `<div class="exercise ${doneCount >= e.sets ? "complete" : ""}" id="ex-${e.id}">
     <div class="ex-h">
       <div><div class="ex-name">${esc(e.name)}${e.shoulder ? ' <span class="tag warn" title="Check with your shoulder specialist">shoulder</span>' : ""}</div>
       <div class="ex-target">${e.sets} × ${range} ${e.unit} · <a class="howto" href="${esc(tutorialUrl(e))}" target="_blank" rel="noopener">▶ How to do it</a></div></div>
@@ -360,6 +419,8 @@ function renderProgress() {
     <p class="muted small">*Estimate based on your trend (or 0.25 kg/week until there's enough data).</p>`);
 
   html += renderConsistency();
+  html += renderMeasurements();
+  html += renderRecords();
   html += renderExerciseProgress();
   return html;
 }
@@ -398,8 +459,13 @@ function renderConsistency() {
   }
   cal += "</div>";
 
+  const ws1 = weekStreak(), ss = suppStreak();
   return section("This week",
-    `<div class="stats">
+    `<div class="streaks">
+      <div class="streak ${ws1 ? "on" : ""}"><b>🔥 ${ws1}</b><span>week${ws1 === 1 ? "" : "s"} in a row with ${workoutsPerWeek()} workouts</span></div>
+      <div class="streak ${ss ? "on" : ""}"><b>💊 ${ss}</b><span>day${ss === 1 ? "" : "s"} in a row with all supplements</span></div>
+    </div>
+    <div class="stats">
       <div class="stat"><div class="stat-v">${wDone}/3</div><div class="stat-l">workouts</div></div>
       <div class="stat"><div class="stat-v">${sDays}/${daysSoFar}</div><div class="stat-l">supplement days</div></div>
       <div class="stat"><div class="stat-v">${avg(kcalArr) == null ? "—" : Math.round(avg(kcalArr))}</div><div class="stat-l">avg kcal</div></div>
@@ -478,6 +544,41 @@ function lineChart({ series, target, xLabel }) {
     if (s.dots) g += s.pts.map((p) => `<circle class="${s.cls}" cx="${sx(p.x).toFixed(1)}" cy="${sy(p.y).toFixed(1)}" r="${s.line ? 3 : 2.5}"/>`).join("");
   }
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img">${g}</svg>`;
+}
+
+const MEAS = [["chest", "Chest"], ["arm", "Arm"], ["waist", "Waist"], ["thigh", "Thigh"]];
+function measEntries() {
+  return Object.entries(data.days).filter(([, d]) => d.meas && Object.values(d.meas).some((v) => num(v) != null)).map(([k, d]) => ({ k, m: d.meas })).sort((a, b) => (a.k < b.k ? -1 : 1));
+}
+function renderMeasurements() {
+  const ents = measEntries();
+  const first = (key) => ents.find((e) => num(e.m[key]) != null);
+  const lastE = (key) => [...ents].reverse().find((e) => num(e.m[key]) != null);
+  const rows = MEAS.map(([key, label]) => {
+    const f = first(key), l = lastE(key);
+    if (!l) return "";
+    const diff = num(l.m[key]) - num(f.m[key]);
+    const cls = diff === 0 || f === l ? "" : (key === "waist" ? (diff > 0 ? "warn-t" : "good-t") : (diff > 0 ? "good-t" : "warn-t"));
+    return `<tr><td><b>${label}</b></td><td>${l.m[key]} cm</td><td class="${cls}">${f === l ? "—" : (diff > 0 ? "+" : "") + fmtNum(diff) + " cm"}</td><td class="small muted">${fmtDate(l.k, { day: "numeric", month: "short" })}</td></tr>`;
+  }).join("");
+  const latest = ents[ents.length - 1]?.m || {};
+  return section("Body measurements", `
+    ${rows ? `<table class="tbl"><tr><th></th><th>Latest</th><th>Change</th><th></th></tr>${rows}</table>` : `<p class="small muted">Measurements show muscle gain the scale can't, e.g. arms and chest growing while your waist stays the same.</p>`}
+    <div class="weight-form">
+      <label class="field"><span>Date</span><input type="date" id="m-date" value="${todayKey()}" max="${todayKey()}"></label>
+      <div class="row2 mt">${MEAS.map(([key, label]) => `<label class="field"><span>${label} (cm)</span><input inputmode="decimal" id="m-${key}" placeholder="${esc(latest[key] ?? "")}"></label>`).join("")}</div>
+      <button class="btn btn-primary full" data-action="add-meas">Save measurements</button>
+    </div>
+    <p class="small muted">Every 2–4 weeks, in the morning, relaxed, tape level. Arm: flexed, widest point. Waist: at the belly button.</p>
+    ${ents.length ? `<details class="mt small"><summary>All measurements</summary><table class="tbl">${[...ents].reverse().map((e) => `<tr><td>${fmtDate(e.k, { day: "numeric", month: "short", year: "2-digit" })}</td><td>${MEAS.map(([key, l]) => num(e.m[key]) != null ? `${l[0]} ${e.m[key]}` : "").filter(Boolean).join(" · ")}</td><td><button class="link danger" data-action="del-meas" data-k="${e.k}">delete</button></td></tr>`).join("")}</table></details>` : ""}`);
+}
+function renderRecords() {
+  const rows = [];
+  for (const w of Object.values(workouts())) for (const e of w.exercises) {
+    const b = bestBefore(e.id, addDays(todayKey(), 1));
+    if (b) rows.push(`<tr><td>${esc(e.name)}</td><td><b>${esc(fmtSet(b.set))}</b>${e.unit !== "reps" ? " " + esc(e.unit) : ""}</td><td class="small muted">${fmtDate(b.date, { day: "numeric", month: "short" })}</td></tr>`);
+  }
+  return section("Personal records 🏆", rows.length ? `<table class="tbl">${rows.join("")}</table><p class="small muted">Your best set for each exercise: most weight, then most reps (least assistance for assisted moves).</p>` : `<p class="small muted">Log some sets and your best ones show up here. When you beat one, you'll see 🏆.</p>`);
 }
 
 /* ---------- PLAN ---------- */
@@ -629,7 +730,7 @@ function renderSettings() {
     <label class="check"><input type="checkbox" data-action="pref-sound" ${prefs.sound ? "checked" : ""}><span>Sound when rest is over (beeps at 3-2-1, alarm at 0)</span></label>
     <button class="btn full" data-action="test-sound">🔊 Test sound</button>
     <p class="small muted">The screen stays on while the timer runs. iPhone: the ring/silent switch must be on ring for sound.</p>`)}
-  ${N.isNative ? "" : section("Install on your phone", `<p class="small"><b>iPhone (Safari):</b> Share → <i>Add to Home Screen</i>.<br><b>Android (Chrome):</b> ⋮ menu → <i>Add to Home screen</i> / <i>Install app</i>.<br>It then opens full-screen and works offline.</p>`)}
+  ${section("Install on your phone", `<p class="small"><b>iPhone (Safari):</b> Share → <i>Add to Home Screen</i>.<br><b>Android (Chrome):</b> ⋮ menu → <i>Add to Home screen</i> / <i>Install app</i>.<br>It then opens full-screen and works offline.</p>`)}
   ${section("Danger zone", `<button class="btn danger" data-action="reset">Erase all data on this device</button>`)}
   <p class="muted small center">RepTrack · ${esc(PLAN.disclaimer)}</p>`;
 }
@@ -699,13 +800,12 @@ function isTyping() { const a = document.activeElement; return a && (a.tagName =
 /* ---- rest timer: beeps on 3-2-1 and a longer alarm at 0, keeps the screen on ---- */
 let restTimer = null, wakeLock = null, audioCtx = null;
 const prefs = (() => { try { return { rest: 90, sound: true, ...JSON.parse(localStorage.getItem("reptrack.prefs") || "{}") }; } catch { return { rest: 90, sound: true }; } })();
-function savePrefs() { const v = JSON.stringify(prefs); N.nativeSet("reptrack.prefs", v); try { localStorage.setItem("reptrack.prefs", v); } catch {} }
+function savePrefs() { try { localStorage.setItem("reptrack.prefs", JSON.stringify(prefs)); } catch {} }
 
 // Must be called from a tap so iPhone allows audio later
 function unlockAudio() {
   try {
-    // iOS app sets this natively (plays with the silent switch on, keeps your music playing)
-    if (navigator.audioSession && !N.isNative) navigator.audioSession.type = "transient"; // Safari 16.4+
+    if (navigator.audioSession) navigator.audioSession.type = "transient"; // Safari 16.4+: plays over music briefly
     audioCtx ||= new (window.AudioContext || window.webkitAudioContext)();
     if (audioCtx.state === "suspended") audioCtx.resume();
     const o = audioCtx.createOscillator(), g = audioCtx.createGain(); // silent blip to unlock
@@ -736,14 +836,12 @@ function stopRest() {
   $("#rest").hidden = true; $("#rest").classList.remove("finished");
   document.body.classList.remove("timer-on");
   keepScreenOn(false);
-  N.cancelRestEnd();
 }
 function startRest(sec = prefs.rest) {
   const el = $("#rest");
   let end = Date.now() + sec * 1000, lastLeft = null;
   unlockAudio();
   keepScreenOn(true);
-  N.scheduleRestEnd(end);
   el.hidden = false; el.classList.remove("finished");
   document.body.classList.add("timer-on");
   clearInterval(restTimer);
@@ -759,9 +857,8 @@ function startRest(sec = prefs.rest) {
       // only beep if we're looking at it now (not when coming back long after; the notification covered that)
       if (Date.now() - end < 3000) {
         finishSound();
-        if (!N.vibrate()) try { navigator.vibrate?.([300, 150, 300, 150, 300]); } catch {}
+        try { navigator.vibrate?.([300, 150, 300, 150, 300]); } catch {}
       }
-      N.cancelRestEnd();
       keepScreenOn(false);
       setTimeout(() => { if (!restTimer) stopRest(); }, 6000);
     }
@@ -772,8 +869,7 @@ function startRest(sec = prefs.rest) {
     if (a === "stop") return stopRest();
     if (!restTimer) return;
     end = Math.max(Date.now() + 1000, end + parseInt(a, 10) * 1000);
-    N.scheduleRestEnd(end);
-    tick();
+      tick();
   };
   tick();
   restTimer = setInterval(tick, 250);
@@ -858,9 +954,19 @@ document.addEventListener("click", (ev) => {
         }
         s.done = !s.done;
         nowDone = s.done;
+        if (nowDone) { d.startedAt ||= Date.now(); d.lastSetAt = Date.now(); }
       });
+      const rec = getDay(k).ex[ex.id];
+      const isPR = nowDone && prSetIndex(ex.id, k) === i;
+      const exDone = nowDone && rec.sets.filter((x) => x.done).length >= rec.sets.length;
       rerender();
+      if (isPR) toast(`🏆 New personal record: ${fmtSet(rec.sets[i])}`);
       if (nowDone) startRest();
+      if (exDone) {
+        // move on to the next exercise that isn't finished
+        const next = [...document.querySelectorAll(".exercise:not(.complete)")].find((el) => el.compareDocumentPosition(document.getElementById("ex-" + ex.id)) & Node.DOCUMENT_POSITION_PRECEDING);
+        if (next) setTimeout(() => window.scrollTo({ top: next.getBoundingClientRect().top + window.scrollY - 70, behavior: "smooth" }), 250);
+      }
       break;
     }
     case "add-set": case "del-set": {
@@ -872,7 +978,7 @@ document.addEventListener("click", (ev) => {
       });
       rerender(); break;
     }
-    case "finish": editDay(k, (d) => { d.workoutDone = !isWorkoutDone(k); }); rerender(); if (getDay(k).workoutDone) toast("Workout saved 💪"); break;
+    case "finish": editDay(k, (d) => { d.workoutDone = !isWorkoutDone(k); if (d.workoutDone && d.startedAt) d.finishedAt = d.lastSetAt || Date.now(); else delete d.finishedAt; }); rerender(); if (getDay(k).workoutDone) toast("Workout saved 💪"); break;
     case "supp-all": editDay(k, (d) => { d.supp ||= {}; PLAN.supplements.filter((s) => !s.optional).forEach((s) => (d.supp[s.id] = true)); }); rerender(); break;
     case "water": editDay(k, (d) => { d.water = Math.max(0, (d.water || 0) + +t.dataset.d); }); $("#water-val").textContent = getDay(k).water; break;
     case "add-weight": {
@@ -881,6 +987,14 @@ document.addEventListener("click", (ev) => {
       editDay(dk, (d) => { d.weight = w; });
       toast("Weight saved"); rerender(); break;
     }
+    case "add-meas": {
+      const dk = $("#m-date").value, m = {};
+      for (const [key] of MEAS) { const v = num($("#m-" + key).value); if (v != null && v > 5 && v < 300) m[key] = v; }
+      if (!dk || !Object.keys(m).length) { toast("Enter at least one measurement"); break; }
+      editDay(dk, (d) => { d.meas = { ...(d.meas || {}), ...m }; });
+      toast("Measurements saved"); rerender(); break;
+    }
+    case "del-meas": editDay(t.dataset.k, (d) => { delete d.meas; }); rerender(); break;
     case "del-weight": editDay(t.dataset.k, (d) => { delete d.weight; }); rerender(); break;
     case "shop-clear": data.shopping = { items: {}, _t: Date.now() }; persist(); rerender(); break;
     case "gh-save": connectGitHub(); break;
@@ -1036,22 +1150,7 @@ document.addEventListener("visibilitychange", () => {
   } else sessionSet("lastSeen", curDate);
 });
 window.addEventListener("online", () => S.syncConfigured(sync) && syncNow());
-// iOS app: restore from the native copies (in case the WebView storage was ever cleared)
-S.loadNativeCopies().then((n) => {
-  if (!n) return;
-  let changed = false;
-  if (n.data && n.data.days) {
-    const merged = S.merge(data, n.data, PLAN.profileDefaults);
-    if (S.canonical(merged) !== S.canonical(data)) { data = merged; changed = true; }
-  }
-  S.saveLocal(data); // make sure the native copy exists
-  if (n.sync && !S.syncConfigured(sync) && S.syncConfigured({ ...sync, ...n.sync })) { sync = { ...sync, ...n.sync }; S.saveSyncSettings(sync); changed = true; syncNow(); }
-  else if (S.syncConfigured(sync)) S.saveSyncSettings(sync);
-  if (n.prefs) { let local = {}; try { local = JSON.parse(localStorage.getItem("reptrack.prefs") || "{}"); } catch {} Object.assign(prefs, n.prefs, local); }
-  savePrefs();
-  if (changed && !isTyping()) rerender();
-});
-if (!N.isNative && "serviceWorker" in navigator && location.protocol !== "file:") {
+if ("serviceWorker" in navigator && location.protocol !== "file:") {
   const hadController = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
     .then((reg) => { reg.update(); document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && reg.update()); })
