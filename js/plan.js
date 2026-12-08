@@ -7,21 +7,9 @@ export const PLAN = {
   profileDefaults: { startWeight: 64, targetWeight: 70, height: 169 },
 
   // 0 = Sunday … 6 = Saturday
-  schedule: { 1: "push", 3: "pull", 5: "legs" },
+  schedule: { 1: "pull", 3: "push", 5: "legs" }, // Mon Pull, Wed Push, Fri Legs
 
   workouts: {
-    push: {
-      name: "Push",
-      focus: "Chest + Shoulders + Triceps",
-      exercises: [
-        { id: "machine-chest-press", name: "Machine chest press", sets: 3, min: 10, max: 12, unit: "reps" },
-        { id: "db-lateral-raise", name: "Dumbbell lateral raises", sets: 3, min: 12, max: 15, unit: "reps" },
-        { id: "push-up", name: "Normal push-up", sets: 2, min: 10, max: 15, unit: "reps", bodyweight: true, shoulder: true },
-        { id: "overhead-press", name: "Overhead shoulder press", sets: 2, min: 10, max: 10, unit: "reps", shoulder: true },
-        { id: "incline-db-press", name: "Incline dumbbell press", sets: 2, min: 10, max: 10, unit: "reps", shoulder: true },
-        { id: "bench-press", name: "Bench press", sets: 2, min: 10, max: 10, unit: "reps", shoulder: true },
-      ],
-    },
     pull: {
       name: "Pull",
       focus: "Back + Biceps",
@@ -32,6 +20,18 @@ export const PLAN = {
         { id: "hammer-curl", name: "Hammer curls", sets: 3, min: 12, max: 12, unit: "reps" },
         { id: "db-biceps-curl", name: "Dumbbell biceps curls", sets: 3, min: 12, max: 12, unit: "reps" },
         { id: "dead-hang", name: "Dead hangs", sets: 2, min: 15, max: 20, unit: "sec", bodyweight: true, shoulder: true },
+      ],
+    },
+    push: {
+      name: "Push",
+      focus: "Chest + Shoulders + Triceps",
+      exercises: [
+        { id: "machine-chest-press", name: "Machine chest press", sets: 3, min: 10, max: 12, unit: "reps" },
+        { id: "db-lateral-raise", name: "Dumbbell lateral raises", sets: 3, min: 12, max: 15, unit: "reps" },
+        { id: "push-up", name: "Normal push-up", sets: 2, min: 10, max: 15, unit: "reps", bodyweight: true, shoulder: true },
+        { id: "overhead-press", name: "Overhead shoulder press", sets: 2, min: 10, max: 10, unit: "reps", shoulder: true },
+        { id: "incline-db-press", name: "Incline dumbbell press", sets: 2, min: 10, max: 10, unit: "reps", shoulder: true },
+        { id: "bench-press", name: "Bench press", sets: 2, min: 10, max: 10, unit: "reps", shoulder: true },
       ],
     },
     legs: {

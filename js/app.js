@@ -58,7 +58,21 @@ function tutorialUrl(e) {
   return e.video || `https://www.youtube.com/results?search_query=${encodeURIComponent(e.name + " exercise proper form tutorial")}`;
 }
 function plannedType(k) { const t = schedule()[fromKey(k).getDay()]; return t && workouts()[t] ? t : "rest"; }
-function dayType(k) { const t = getDay(k).type; return t && (t === "rest" || workouts()[t]) ? t : plannedType(k); }
+function dayType(k) {
+  const day = getDay(k), t = day.type;
+  if (t && (t === "rest" || workouts()[t])) return t;
+  // a day with logged sets shows the workout those exercises belong to (even if the schedule changed)
+  const logged = Object.keys(day.ex || {}).filter((id) => day.ex[id].sets?.some((s) => s.done));
+  if (logged.length) {
+    let best = null, n = 0;
+    for (const [wid, w] of Object.entries(workouts())) {
+      const c = w.exercises.filter((e) => logged.includes(e.id)).length;
+      if (c > n) { n = c; best = wid; }
+    }
+    if (best) return best;
+  }
+  return plannedType(k);
+}
 
 function num(v) { const n = parseFloat(String(v).replace(",", ".")); return isFinite(n) ? n : null; }
 function esc(s) { return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c])); }
@@ -198,6 +212,7 @@ function section(title, body, extra = "", id = "") {
 }
 
 /* ---------- TODAY ---------- */
+const expanded = new Set(); // finished exercises you opened again to edit
 function renderToday() {
   const k = curDate, day = getDay(k), type = dayType(k);
   const isToday = k === todayKey();
@@ -255,7 +270,8 @@ function renderWorkout(k, type) {
   if (!w.exercises.length) return section(esc(w.name), `<p class="muted">No exercises in this workout yet.</p><button class="btn btn-primary full" data-action="edit-open">Add exercises</button>`);
   const mins = workoutMinutes(day);
   return section(`${esc(w.name)} <span class="muted small">${esc(w.focus || "")}</span>`,
-    `<details class="warmup" ${Object.keys(day.warmup || {}).length < PLAN.warmup.length ? "open" : ""}><summary>Warm-up</summary>${warm}</details>
+    `${(() => { const p = workoutProgress(k); return p ? `<div class="wbar"><div style="width:${Math.round((p.done / p.total) * 100)}%"></div></div><div class="wbar-l small muted"><span>${p.done} of ${p.total} sets</span><span>${w.exercises.filter((e) => (day.ex?.[e.id]?.sets || []).filter((x) => x.done).length >= e.sets).length}/${w.exercises.length} exercises</span></div>` : ""; })()}
+     <details class="warmup" ${Object.keys(day.warmup || {}).length < PLAN.warmup.length && !trainedOn(k) ? "open" : ""}><summary>Warm-up <span class="muted small">${Object.values(day.warmup || {}).filter(Boolean).length}/${PLAN.warmup.length}</span></summary>${warm}</details>
      ${exHtml}
      <label class="field"><span>Workout notes</span><textarea data-field="workoutNotes" rows="2" placeholder="How did it feel? Shoulder OK?">${esc(day.workoutNotes || "")}</textarea></label>
      <button class="btn ${done ? "btn-done" : "btn-primary"} full" data-action="finish">${done ? "✓ Workout complete" : "Mark workout complete"}</button>`,
@@ -276,6 +292,13 @@ function renderExercise(k, e) {
   const lastTxt = last ? `Last (${fmtDate(last.date, { day: "numeric", month: "short" })}): ` + last.sets.map((s) => `${num(s.w) != null ? s.w + "×" : ""}${s.r ?? "?"}`).join(", ") : "No previous log yet";
 
   const pr = prSetIndex(e.id, k);
+  if (doneCount >= e.sets && sets.every((x) => x.done) && !expanded.has(e.id)) {
+    // finished: fold into one line; tap to open again
+    return `<button class="exercise complete folded" id="ex-${e.id}" data-action="ex-expand" data-ex="${e.id}">
+      <span class="fold-check">✓</span>
+      <span class="fold-body"><b>${esc(e.name)}${pr >= 0 ? ' <span class="pr">🏆</span>' : ""}</b><span class="small muted">${sets.map((x) => `${num(x.w) ? x.w + "×" : ""}${x.r ?? "?"}`).join(" · ")}${e.unit !== "reps" ? " " + esc(e.unit) : ""}</span></span>
+      <span class="fold-edit">Edit</span></button>`;
+  }
   const rows = sets.map((s, i) => {
     // suggestion: today's previous set if done (so a weight change carries over), else last session
     const prevToday = i > 0 && sets[i - 1].done ? sets[i - 1] : null;
@@ -301,7 +324,7 @@ function renderExercise(k, e) {
     <div class="ex-last">${esc(lastTxt)}</div>
     ${hint ? `<div class="hint">⬆ ${esc(hint)}</div>` : ""}
     ${rows}
-    <div class="ex-actions"><button class="link" data-action="add-set" data-ex="${e.id}">+ set</button>${sets.length > 1 ? `<button class="link" data-action="del-set" data-ex="${e.id}">− set</button>` : ""}</div>
+    <div class="ex-actions"><button class="link" data-action="add-set" data-ex="${e.id}">+ set</button>${sets.length > 1 ? `<button class="link" data-action="del-set" data-ex="${e.id}">− set</button>` : ""}${expanded.has(e.id) ? `<button class="link muted-link" data-action="ex-collapse" data-ex="${e.id}">Fold ▴</button>` : ""}</div>
   </div>`;
 }
 
@@ -727,7 +750,8 @@ function renderSettings() {
     <input type="file" id="import-file" accept="application/json,.json" hidden>`)}
   ${section("Rest timer", `
     <div class="field"><span>Default rest between sets</span><div class="seg">${[60, 90, 120, 180].map((v) => `<button class="${prefs.rest === v ? "on" : ""}" data-action="pref-rest" data-v="${v}">${v < 120 ? v + "s" : v / 60 + " min"}</button>`).join("")}</div></div>
-    <label class="check"><input type="checkbox" data-action="pref-sound" ${prefs.sound ? "checked" : ""}><span>Sound when rest is over (beeps at 3-2-1, alarm at 0)</span></label>
+    <label class="check"><input type="checkbox" data-action="pref-sound" ${prefs.sound ? "checked" : ""}><span>Sound when rest is over (soft ticks at 3-2-1, then a tune)</span></label>
+    <div class="field"><span>Sound</span><div class="seg">${Object.entries(SOUNDS).map(([k, v]) => `<button class="${prefs.style === k ? "on" : ""}" data-action="pref-style" data-v="${k}">${v.label}</button>`).join("")}</div></div>
     <button class="btn full" data-action="test-sound">🔊 Test sound</button>
     <p class="small muted">The screen stays on while the timer runs. iPhone: the ring/silent switch must be on ring for sound.</p>`)}
   ${section("Install on your phone", `<p class="small"><b>iPhone (Safari):</b> Share → <i>Add to Home Screen</i>.<br><b>Android (Chrome):</b> ⋮ menu → <i>Add to Home screen</i> / <i>Install app</i>.<br>It then opens full-screen and works offline.</p>`)}
@@ -772,6 +796,7 @@ async function syncNow() {
       const remoteStr = remote.data ? S.canonical(S.merge(remote.data, remote.data, PLAN.profileDefaults)) : null;
       if (S.canonical(merged) !== before) {
         data = merged;
+        migratePlan();
         S.saveLocal(data);
         if (!isTyping()) rerender();
       }
@@ -799,7 +824,7 @@ function isTyping() { const a = document.activeElement; return a && (a.tagName =
 /* ================= events ================= */
 /* ---- rest timer: beeps on 3-2-1 and a longer alarm at 0, keeps the screen on ---- */
 let restTimer = null, wakeLock = null, audioCtx = null;
-const prefs = (() => { try { return { rest: 90, sound: true, ...JSON.parse(localStorage.getItem("reptrack.prefs") || "{}") }; } catch { return { rest: 90, sound: true }; } })();
+const prefs = (() => { const d = { rest: 90, sound: true, style: "chime" }; try { return { ...d, ...JSON.parse(localStorage.getItem("reptrack.prefs") || "{}") }; } catch { return d; } })();
 function savePrefs() { try { localStorage.setItem("reptrack.prefs", JSON.stringify(prefs)); } catch {} }
 
 // Must be called from a tap so iPhone allows audio later
@@ -812,19 +837,56 @@ function unlockAudio() {
     g.gain.value = 0; o.connect(g).connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.01);
   } catch {}
 }
-function beep(freq = 880, dur = 0.15, when = 0, vol = 0.6) {
+/* ---- sounds: small synth with a soft limiter so it's loud but never harsh ---- */
+let master = null;
+function out() {
+  if (master) return master;
+  const comp = audioCtx.createDynamicsCompressor();
+  comp.threshold.value = -14; comp.knee.value = 10; comp.ratio.value = 6; comp.attack.value = 0.003; comp.release.value = 0.2;
+  master = audioCtx.createGain(); master.gain.value = 0.9;
+  master.connect(comp).connect(audioCtx.destination);
+  return master;
+}
+// one note: a few sine partials with a quick attack and natural decay
+function note(freq, when, dur, vol, partials = [[1, 1]], type = "sine", bend = 0) {
+  const t0 = audioCtx.currentTime + when, env = audioCtx.createGain();
+  env.gain.setValueAtTime(0.0001, t0);
+  env.gain.exponentialRampToValueAtTime(vol, t0 + 0.006);
+  env.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  env.connect(out());
+  for (const [mult, amp] of partials) {
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq * mult, t0);
+    if (bend) o.frequency.exponentialRampToValueAtTime(freq * mult * bend, t0 + dur);
+    g.gain.value = amp;
+    o.connect(g).connect(env); o.start(t0); o.stop(t0 + dur + 0.05);
+  }
+}
+const SOUNDS = {
+  chime: {
+    label: "Chime",
+    tick: () => note(1568, 0, 0.18, 0.35, [[1, 1], [2, 0.15]]),
+    done: () => [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => note(f, i * 0.13, i === 3 ? 1.6 : 0.9, 0.55, [[1, 1], [2, 0.25], [3, 0.08]], "triangle")),
+  },
+  bell: {
+    label: "Bell",
+    tick: () => note(1200, 0, 0.12, 0.4, [[1, 1]], "sine", 0.6),
+    done: () => { note(880, 0, 2.2, 0.6, [[1, 1], [2.0, 0.5], [3.01, 0.25], [4.2, 0.12], [5.4, 0.06]]); note(1318.5, 0.45, 1.8, 0.45, [[1, 1], [2.0, 0.4], [3.01, 0.2]]); },
+  },
+  digital: {
+    label: "Digital",
+    tick: () => note(1046.5, 0, 0.1, 0.4),
+    done: () => { [0, 0.18, 0.36].forEach((w) => note(1318.5, w, 0.13, 0.5)); note(1760, 0.6, 0.6, 0.55, [[1, 1], [2, 0.1]]); },
+  },
+};
+function playSound(kind) {
   if (!prefs.sound || !audioCtx) return;
   try {
     if (audioCtx.state === "suspended") audioCtx.resume();
-    const t0 = audioCtx.currentTime + when, o = audioCtx.createOscillator(), g = audioCtx.createGain();
-    o.type = "square"; o.frequency.value = freq;
-    g.gain.setValueAtTime(0.0001, t0);
-    g.gain.exponentialRampToValueAtTime(vol, t0 + 0.01);
-    g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.connect(g).connect(audioCtx.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+    (SOUNDS[prefs.style] || SOUNDS.chime)[kind]();
   } catch {}
 }
-function finishSound() { [0, 0.25, 0.5].forEach((w) => beep(1320, 0.18, w)); beep(1760, 0.5, 0.8); }
+function finishSound() { playSound("done"); }
 async function keepScreenOn(on) {
   try {
     if (on && "wakeLock" in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request("screen"); wakeLock.addEventListener("release", () => (wakeLock = null)); }
@@ -839,7 +901,7 @@ function stopRest() {
 }
 function startRest(sec = prefs.rest) {
   const el = $("#rest");
-  let end = Date.now() + sec * 1000, lastLeft = null;
+  let end = Date.now() + sec * 1000, lastLeft = null, total = sec * 1000;
   unlockAudio();
   keepScreenOn(true);
   el.hidden = false; el.classList.remove("finished");
@@ -847,9 +909,10 @@ function startRest(sec = prefs.rest) {
   clearInterval(restTimer);
   const tick = () => {
     const left = Math.max(0, Math.ceil((end - Date.now()) / 1000));
-    if (left !== lastLeft && left > 0 && left <= 3 && lastLeft !== null) beep(880, 0.12);
+    if (left !== lastLeft && left > 0 && left <= 3 && lastLeft !== null) playSound("tick");
     lastLeft = left;
     $("#rest-time").textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    $("#rest-bar").style.transform = `scaleX(${Math.max(0, Math.min(1, (end - Date.now()) / total))})`;
     if (left <= 0) {
       clearInterval(restTimer); restTimer = null;
       $("#rest-time").textContent = "Go! 💪";
@@ -869,6 +932,7 @@ function startRest(sec = prefs.rest) {
     if (a === "stop") return stopRest();
     if (!restTimer) return;
     end = Math.max(Date.now() + 1000, end + parseInt(a, 10) * 1000);
+    total = Math.max(total, end - Date.now());
       tick();
   };
   tick();
@@ -933,7 +997,7 @@ document.addEventListener("click", (ev) => {
         touchPlan(); rerender(); toast("Workouts reset");
       }
       break;
-    case "date": curDate = addDays(curDate, +t.dataset.d); render(); break;
+    case "date": curDate = addDays(curDate, +t.dataset.d); expanded.clear(); render(); break;
     case "go-today": ev.preventDefault(); curDate = todayKey(); render(); break;
     case "open-day": curDate = t.dataset.k; tab = "today"; sessionSet("tab", tab); render(); window.scrollTo(0, 0); break;
     case "set-type":
@@ -969,6 +1033,8 @@ document.addEventListener("click", (ev) => {
       }
       break;
     }
+    case "ex-expand": expanded.add(t.dataset.ex); rerender(); break;
+    case "ex-collapse": expanded.delete(t.dataset.ex); rerender(); break;
     case "add-set": case "del-set": {
       const ex = exById(t.dataset.ex);
       editDay(k, (d) => {
@@ -1000,7 +1066,8 @@ document.addEventListener("click", (ev) => {
     case "gh-save": connectGitHub(); break;
     case "pref-rest": prefs.rest = +t.dataset.v; savePrefs(); rerender(); toast(`Rest timer: ${t.textContent}`); break;
     case "pref-sound": prefs.sound = t.checked; savePrefs(); break;
-    case "test-sound": unlockAudio(); setTimeout(finishSound, 50); break;
+    case "test-sound": unlockAudio(); setTimeout(() => { const was = prefs.sound; prefs.sound = true; playSound("tick"); setTimeout(() => { finishSound(); prefs.sound = was; }, 700); }, 50); break;
+    case "pref-style": prefs.style = t.dataset.v; savePrefs(); rerender(); unlockAudio(); setTimeout(() => { const was = prefs.sound; prefs.sound = true; finishSound(); prefs.sound = was; }, 50); break;
     case "gh-auto": sync.auto = t.checked; S.saveSyncSettings(sync); break;
     case "gh-sync": syncNow(); break;
     case "gh-disconnect":
@@ -1040,6 +1107,11 @@ function refreshSummary() {
   const n = dayNutrition(getDay(curDate)), line = $("#nutri-line");
   if (line) line.innerHTML = `Logged ≈ <b>${n.kcal}</b> kcal · <b>${n.protein}</b> g protein. Target ${PLAN.nutrition.calories} · ${PLAN.nutrition.protein} protein.`;
 }
+
+// iPhone "Shake to Undo": the system box can't be hidden by a website, but its Undo/Redo is blocked here
+document.addEventListener("beforeinput", (ev) => {
+  if (ev.inputType === "historyUndo" || ev.inputType === "historyRedo") ev.preventDefault();
+});
 
 document.addEventListener("input", (ev) => {
   const t = ev.target, k = curDate;
@@ -1134,8 +1206,19 @@ function toast(msg) {
 }
 
 /* ================= boot ================= */
+// Switch an edited/synced workout plan to Mon Pull / Wed Push (once; only if it still has the old days)
+function migratePlan() {
+  const pl = data.plan;
+  if (!pl || pl.schedule?.[1] !== "push" || pl.schedule?.[3] !== "pull" || !pl.workouts?.push || !pl.workouts?.pull) return;
+  pl.schedule[1] = "pull"; pl.schedule[3] = "push";
+  const order = ["pull", "push", ...Object.keys(pl.workouts).filter((k) => k !== "pull" && k !== "push")];
+  pl.workouts = Object.fromEntries(order.map((k) => [k, pl.workouts[k]]));
+  touchPlan();
+}
+
 // first run: if never edited, set start date
 if (!data.profile.startDate) { data.profile.startDate = todayKey(); S.saveLocal(data); }
+migratePlan();
 render();
 if (S.syncConfigured(sync)) {
   syncNow();
