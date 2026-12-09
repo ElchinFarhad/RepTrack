@@ -44,7 +44,7 @@ export const PLAN = {
         { id: "lying-leg-curl", name: "Lying leg curl", sets: 3, min: 10, max: 12, unit: "reps" },
         { id: "leg-extension", name: "Leg extension", sets: 2, min: 12, max: 15, unit: "reps" },
         { id: "calf-raise", name: "Calf raises", sets: 3, min: 15, max: 15, unit: "reps" },
-        { id: "six-pack-video", name: "Six Pack – Women Edition 8 (follow-along)", sets: 1, min: 15, max: 20, unit: "min", follow: true, video: "https://www.youtube.com/watch?v=CQi9dvZkqrk" },
+        { id: "six-pack-video", name: "Six Pack – Edition 8 (follow-along)", sets: 1, min: 15, max: 20, unit: "min", follow: true, video: "https://www.youtube.com/watch?v=vkKCVCZe474" },
       ],
     },
   },

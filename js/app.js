@@ -45,7 +45,7 @@ function persist() {
 function workouts() { return (data.plan || PLAN).workouts; }
 function schedule() { return (data.plan || PLAN).schedule; }
 function editablePlan() {
-  if (!data.plan) data.plan = JSON.parse(JSON.stringify({ workouts: PLAN.workouts, schedule: PLAN.schedule, archive: {}, v: 2 }));
+  if (!data.plan) data.plan = JSON.parse(JSON.stringify({ workouts: PLAN.workouts, schedule: PLAN.schedule, archive: {}, v: 3 }));
   data.plan.archive ||= {};
   return data.plan;
 }
@@ -796,7 +796,7 @@ async function syncNow() {
       const remoteStr = remote.data ? S.canonical(S.merge(remote.data, remote.data, PLAN.profileDefaults)) : null;
       if (S.canonical(merged) !== before) {
         data = merged;
-        migratePlan(); migratePlanV2();
+        migratePlan(); migratePlanV2(); migratePlanV3();
         S.saveLocal(data);
         if (!isTyping()) rerender();
       }
@@ -993,7 +993,7 @@ document.addEventListener("click", (ev) => {
       if (confirm("Reset all workouts to the original plan? Your logged history is kept.")) {
         const archive = { ...(data.plan?.archive || {}) };
         for (const w of Object.values(workouts())) for (const e of w.exercises) archive[e.id] = e;
-        data.plan = { ...JSON.parse(JSON.stringify({ workouts: PLAN.workouts, schedule: PLAN.schedule })), archive, v: 2 };
+        data.plan = { ...JSON.parse(JSON.stringify({ workouts: PLAN.workouts, schedule: PLAN.schedule })), archive, v: 3 };
         touchPlan(); rerender(); toast("Workouts reset");
       }
       break;
@@ -1240,10 +1240,25 @@ function migratePlanV2() {
   touchPlan();
 }
 
+// Plan v3: new abs video link, name without "Women"
+function migratePlanV3() {
+  const pl = data.plan;
+  if (!pl || (pl.v || 1) >= 3) return;
+  const fresh = PLAN.workouts.legs.exercises.find((e) => e.id === "six-pack-video");
+  for (const e of [...Object.values(pl.workouts || {}).flatMap((w) => w.exercises || []), pl.archive?.["six-pack-video"]]) {
+    if (e?.id !== "six-pack-video") continue;
+    if (e.video === "https://www.youtube.com/watch?v=CQi9dvZkqrk") e.video = fresh.video;
+    if (e.name === "Six Pack – Women Edition 8 (follow-along)") e.name = fresh.name;
+  }
+  pl.v = 3;
+  touchPlan();
+}
+
 // first run: if never edited, set start date
 if (!data.profile.startDate) { data.profile.startDate = todayKey(); S.saveLocal(data); }
 migratePlan();
 migratePlanV2();
+migratePlanV3();
 render();
 if (S.syncConfigured(sync)) {
   syncNow();
