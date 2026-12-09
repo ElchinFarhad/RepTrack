@@ -6,7 +6,7 @@ A mobile-first web app for following a 3-day muscle-gain plan (workouts, supplem
 
 ## Features
 
-- **Today**: shows the day's workout (Mon Pull / Wed Push / Fri Legs, other days are rest days). You can switch it if you train on a different day.
+- **Today**: shows the day's workout (Mon Pull / Wed Push / Fri Legs + Core with the abs follow-along video; other days are rest days). You can switch it if you train on a different day.
   - Warm-up checklist, including the shoulder warm-up.
   - **▶ How to do it**: every exercise has a tutorial video link. It opens a YouTube search for that exercise's proper form, or your own link if you set one.
   - Log weight and reps for each set. Tapping ✓ fills in the suggestion: your previous set today, or last session. When an exercise is done, the page scrolls to the next one.

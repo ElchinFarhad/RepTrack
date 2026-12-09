@@ -45,7 +45,7 @@ function persist() {
 function workouts() { return (data.plan || PLAN).workouts; }
 function schedule() { return (data.plan || PLAN).schedule; }
 function editablePlan() {
-  if (!data.plan) data.plan = JSON.parse(JSON.stringify({ workouts: PLAN.workouts, schedule: PLAN.schedule, archive: {} }));
+  if (!data.plan) data.plan = JSON.parse(JSON.stringify({ workouts: PLAN.workouts, schedule: PLAN.schedule, archive: {}, v: 2 }));
   data.plan.archive ||= {};
   return data.plan;
 }
@@ -284,14 +284,14 @@ function renderExercise(k, e) {
   const rec = day.ex?.[e.id] || {};
   const last = lastSession(e.id, k);
   const sets = rec.sets && rec.sets.length ? rec.sets : Array.from({ length: e.sets }, () => ({}));
-  const hint = progressionHint(e, last);
+  const hint = e.follow ? null : progressionHint(e, last);
   const range = e.min === e.max ? `${e.min}` : `${e.min}–${e.max}`;
   const wLabel = e.assisted ? "assist kg" : e.bodyweight ? "+kg" : "kg";
-  const rLabel = e.unit === "sec" ? "sec" : "reps";
+  const rLabel = e.unit === "sec" || e.unit === "min" ? e.unit : "reps";
   const doneCount = sets.filter((s) => s.done).length;
   const lastTxt = last ? `Last (${fmtDate(last.date, { day: "numeric", month: "short" })}): ` + last.sets.map((s) => `${num(s.w) != null ? s.w + "×" : ""}${s.r ?? "?"}`).join(", ") : "No previous log yet";
 
-  const pr = prSetIndex(e.id, k);
+  const pr = e.follow ? -1 : prSetIndex(e.id, k);
   if (doneCount >= e.sets && sets.every((x) => x.done) && !expanded.has(e.id)) {
     // finished: fold into one line; tap to open again
     return `<button class="exercise complete folded" id="ex-${e.id}" data-action="ex-expand" data-ex="${e.id}">
@@ -304,11 +304,11 @@ function renderExercise(k, e) {
     const prevToday = i > 0 && sets[i - 1].done ? sets[i - 1] : null;
     const ls = prevToday || last?.sets[i] || last?.sets[last.sets.length - 1];
     const phW = ls && num(ls.w) != null ? ls.w : (e.bodyweight ? "0" : "");
-    const phR = ls && num(ls.r) != null ? ls.r : String(e.max);
-    return `<div class="set-row ${s.done ? "done" : ""}">
+    const phR = ls && num(ls.r) != null ? ls.r : String(e.follow ? e.min : e.max);
+    return `<div class="set-row ${s.done ? "done" : ""} ${e.follow ? "follow" : ""}">
       <span class="set-n">${i === pr ? '<span class="pr" title="Personal record">🏆</span>' : i + 1}</span>
-      <input inputmode="decimal" class="in" data-set="${e.id}" data-i="${i}" data-k="w" value="${esc(s.w ?? "")}" placeholder="${esc(phW)}" aria-label="Set ${i + 1} ${wLabel}">
-      <span class="unit">${wLabel}</span>
+      ${e.follow ? "" : `<input inputmode="decimal" class="in" data-set="${e.id}" data-i="${i}" data-k="w" value="${esc(s.w ?? "")}" placeholder="${esc(phW)}" aria-label="Set ${i + 1} ${wLabel}">
+      <span class="unit">${wLabel}</span>`}
       <input inputmode="numeric" class="in" data-set="${e.id}" data-i="${i}" data-k="r" value="${esc(s.r ?? "")}" placeholder="${esc(phR)}" aria-label="Set ${i + 1} ${rLabel}">
       <span class="unit">${rLabel}</span>
       <button class="tick ${s.done ? "on" : ""}" data-action="tick" data-ex="${e.id}" data-i="${i}" aria-label="Set ${i + 1} done">✓</button>
@@ -318,7 +318,7 @@ function renderExercise(k, e) {
   return `<div class="exercise ${doneCount >= e.sets ? "complete" : ""}" id="ex-${e.id}">
     <div class="ex-h">
       <div><div class="ex-name">${esc(e.name)}${e.shoulder ? ' <span class="tag warn" title="Check with your shoulder specialist">shoulder</span>' : ""}</div>
-      <div class="ex-target">${e.sets} × ${range} ${e.unit} · <a class="howto" href="${esc(tutorialUrl(e))}" target="_blank" rel="noopener">▶ How to do it</a></div></div>
+      <div class="ex-target">${e.follow ? `${range} min · <a class="howto" href="${esc(tutorialUrl(e))}" target="_blank" rel="noopener">▶ Play video</a>` : `${e.sets} × ${range} ${e.unit} · <a class="howto" href="${esc(tutorialUrl(e))}" target="_blank" rel="noopener">▶ How to do it</a>`}</div></div>
       <div class="ex-count">${doneCount}/${e.sets}</div>
     </div>
     <div class="ex-last">${esc(lastTxt)}</div>
@@ -796,7 +796,7 @@ async function syncNow() {
       const remoteStr = remote.data ? S.canonical(S.merge(remote.data, remote.data, PLAN.profileDefaults)) : null;
       if (S.canonical(merged) !== before) {
         data = merged;
-        migratePlan();
+        migratePlan(); migratePlanV2();
         S.saveLocal(data);
         if (!isTyping()) rerender();
       }
@@ -993,7 +993,7 @@ document.addEventListener("click", (ev) => {
       if (confirm("Reset all workouts to the original plan? Your logged history is kept.")) {
         const archive = { ...(data.plan?.archive || {}) };
         for (const w of Object.values(workouts())) for (const e of w.exercises) archive[e.id] = e;
-        data.plan = { ...JSON.parse(JSON.stringify({ workouts: PLAN.workouts, schedule: PLAN.schedule })), archive };
+        data.plan = { ...JSON.parse(JSON.stringify({ workouts: PLAN.workouts, schedule: PLAN.schedule })), archive, v: 2 };
         touchPlan(); rerender(); toast("Workouts reset");
       }
       break;
@@ -1013,7 +1013,7 @@ document.addEventListener("click", (ev) => {
         if (!s.done) {
           const row = t.closest(".set-row");
           const wIn = row.querySelector('[data-k="w"]'), rIn = row.querySelector('[data-k="r"]');
-          if (s.w == null || s.w === "") s.w = wIn.value || wIn.placeholder;
+          if (wIn && (s.w == null || s.w === "")) s.w = wIn.value || wIn.placeholder;
           if (s.r == null || s.r === "") s.r = rIn.value || rIn.placeholder;
         }
         s.done = !s.done;
@@ -1025,7 +1025,7 @@ document.addEventListener("click", (ev) => {
       const exDone = nowDone && rec.sets.filter((x) => x.done).length >= rec.sets.length;
       rerender();
       if (isPR) toast(`🏆 New personal record: ${fmtSet(rec.sets[i])}`);
-      if (nowDone) startRest();
+      if (nowDone && !ex.follow) startRest();
       if (exDone) {
         // move on to the next exercise that isn't finished
         const next = [...document.querySelectorAll(".exercise:not(.complete)")].find((el) => el.compareDocumentPosition(document.getElementById("ex-" + ex.id)) & Node.DOCUMENT_POSITION_PRECEDING);
@@ -1216,9 +1216,34 @@ function migratePlan() {
   touchPlan();
 }
 
+// Plan v2 (Dec 2026): Push reordered (push-ups last, + cable rope pushdown, no bench press),
+// Legs + Core (hip thrust + abs follow-along video), wider rep ranges. Applied once to an edited/synced plan;
+// exercises you added yourself are kept, and removed ones stay in the archive with their history.
+const V1_IDS = ["assisted-pull-up", "seated-cable-row", "neutral-lat-pulldown", "hammer-curl", "db-biceps-curl", "dead-hang",
+  "machine-chest-press", "db-lateral-raise", "push-up", "overhead-press", "incline-db-press", "bench-press",
+  "leg-press", "leg-extension", "lying-leg-curl", "glute-bridge", "calf-raise", "dead-bug", "plank"];
+function migratePlanV2() {
+  const pl = data.plan;
+  if (!pl || (pl.v || 1) >= 2) return;
+  pl.archive ||= {};
+  for (const [wid, fresh] of Object.entries(PLAN.workouts)) {
+    const w = pl.workouts?.[wid];
+    if (!w) continue;
+    const old = w.exercises || [];
+    for (const e of old) pl.archive[e.id] = e;
+    const custom = old.filter((e) => !V1_IDS.includes(e.id) && !fresh.exercises.some((x) => x.id === e.id));
+    const links = Object.fromEntries(old.filter((e) => e.video).map((e) => [e.id, e.video]));
+    w.name = fresh.name; w.focus = fresh.focus;
+    w.exercises = [...fresh.exercises.map((e) => ({ ...e, ...(links[e.id] && !e.video ? { video: links[e.id] } : {}) })), ...custom];
+  }
+  pl.v = 2;
+  touchPlan();
+}
+
 // first run: if never edited, set start date
 if (!data.profile.startDate) { data.profile.startDate = todayKey(); S.saveLocal(data); }
 migratePlan();
+migratePlanV2();
 render();
 if (S.syncConfigured(sync)) {
   syncNow();

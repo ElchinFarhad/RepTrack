@@ -16,35 +16,35 @@ export const PLAN = {
       exercises: [
         { id: "assisted-pull-up", name: "Assisted pull-ups", sets: 3, min: 8, max: 10, unit: "reps", assisted: true, shoulder: true },
         { id: "seated-cable-row", name: "Seated cable row", sets: 3, min: 10, max: 12, unit: "reps" },
-        { id: "neutral-lat-pulldown", name: "Neutral-grip lat pulldown", sets: 3, min: 10, max: 10, unit: "reps" },
-        { id: "hammer-curl", name: "Hammer curls", sets: 3, min: 12, max: 12, unit: "reps" },
-        { id: "db-biceps-curl", name: "Dumbbell biceps curls", sets: 3, min: 12, max: 12, unit: "reps" },
-        { id: "dead-hang", name: "Dead hangs", sets: 2, min: 15, max: 20, unit: "sec", bodyweight: true, shoulder: true },
+        { id: "neutral-lat-pulldown", name: "Neutral-grip lat pulldown", sets: 3, min: 10, max: 12, unit: "reps" },
+        { id: "hammer-curl", name: "Hammer curls", sets: 3, min: 10, max: 12, unit: "reps" },
+        { id: "db-biceps-curl", name: "Dumbbell biceps curls", sets: 3, min: 10, max: 12, unit: "reps" },
+        { id: "dead-hang", name: "Dead hangs (optional)", sets: 2, min: 15, max: 20, unit: "sec", bodyweight: true, shoulder: true },
       ],
     },
+    // Heavy presses first while fresh; push-ups last as a finisher (they tire chest, shoulders and triceps)
     push: {
       name: "Push",
       focus: "Chest + Shoulders + Triceps",
       exercises: [
-        { id: "machine-chest-press", name: "Machine chest press", sets: 3, min: 10, max: 12, unit: "reps" },
+        { id: "machine-chest-press", name: "Machine chest press", sets: 3, min: 8, max: 12, unit: "reps" },
+        { id: "incline-db-press", name: "Incline dumbbell press", sets: 3, min: 10, max: 12, unit: "reps", shoulder: true },
+        { id: "overhead-press", name: "Seated shoulder press", sets: 2, min: 10, max: 10, unit: "reps", shoulder: true },
         { id: "db-lateral-raise", name: "Dumbbell lateral raises", sets: 3, min: 12, max: 15, unit: "reps" },
-        { id: "push-up", name: "Normal push-up", sets: 2, min: 10, max: 15, unit: "reps", bodyweight: true, shoulder: true },
-        { id: "overhead-press", name: "Overhead shoulder press", sets: 2, min: 10, max: 10, unit: "reps", shoulder: true },
-        { id: "incline-db-press", name: "Incline dumbbell press", sets: 2, min: 10, max: 10, unit: "reps", shoulder: true },
-        { id: "bench-press", name: "Bench press", sets: 2, min: 10, max: 10, unit: "reps", shoulder: true },
+        { id: "cable-rope-pushdown", name: "Cable rope pushdown", sets: 3, min: 12, max: 15, unit: "reps" },
+        { id: "push-up", name: "Normal push-ups (finisher, good form)", sets: 2, min: 8, max: 15, unit: "reps", bodyweight: true, shoulder: true },
       ],
     },
     legs: {
-      name: "Legs",
-      focus: "Quads + Hamstrings + Glutes + Calves + Abs",
+      name: "Legs + Core",
+      focus: "Quads + Glutes + Hamstrings + Calves, then the abs video",
       exercises: [
-        { id: "leg-press", name: "Leg press", sets: 3, min: 12, max: 12, unit: "reps" },
-        { id: "leg-extension", name: "Leg extension", sets: 3, min: 12, max: 12, unit: "reps" },
-        { id: "lying-leg-curl", name: "Lying leg curl", sets: 3, min: 12, max: 12, unit: "reps" },
-        { id: "glute-bridge", name: "Glute bridge", sets: 3, min: 12, max: 12, unit: "reps" },
+        { id: "leg-press", name: "Leg press", sets: 3, min: 10, max: 12, unit: "reps" },
+        { id: "hip-thrust", name: "Hip thrust (machine / Smith, or glute bridge)", sets: 3, min: 10, max: 12, unit: "reps" },
+        { id: "lying-leg-curl", name: "Lying leg curl", sets: 3, min: 10, max: 12, unit: "reps" },
+        { id: "leg-extension", name: "Leg extension", sets: 2, min: 12, max: 15, unit: "reps" },
         { id: "calf-raise", name: "Calf raises", sets: 3, min: 15, max: 15, unit: "reps" },
-        { id: "dead-bug", name: "Dead bug", sets: 3, min: 10, max: 10, unit: "each side", bodyweight: true },
-        { id: "plank", name: "Plank", sets: 2, min: 20, max: 30, unit: "sec", bodyweight: true, shoulder: true },
+        { id: "six-pack-video", name: "Six Pack – Women Edition 8 (follow-along)", sets: 1, min: 15, max: 20, unit: "min", follow: true, video: "https://www.youtube.com/watch?v=CQi9dvZkqrk" },
       ],
     },
   },
@@ -62,12 +62,13 @@ export const PLAN = {
     "Choose a weight that leaves about 1–3 good repetitions in reserve. Do not sacrifice form to lift heavier.",
     "When you can complete the top end of the rep range on every set with good form, increase the load slightly next time.",
     "Record the weight and repetitions you complete. Aim for gradual progress over weeks, not every workout.",
+    "Order matters: do the heavy machine and dumbbell work first while you're fresh, and bodyweight finishers (push-ups) last.",
   ],
 
   safetyNotes: [
     {
       title: "Shoulder note",
-      text: "Confirm the pressing, push-up, pull-up, dead-hang and plank movements with your shoulder specialist or physiotherapist before loading them. Stop if the shoulder slips, feels unstable, clicks with pain or becomes painful. Do not push through it.",
+      text: "Confirm the pressing, push-up, pull-up and dead-hang movements with your shoulder specialist or physiotherapist before loading them. Stop if the shoulder slips, feels unstable, clicks with pain or becomes painful. Do not push through it.",
     },
     {
       title: "Breathing",
@@ -168,7 +169,7 @@ export const PLAN = {
   ],
 
   suggestions: [
-    "Get shoulder clearance before week 1 — ask specifically about bench press, overhead press, dead hangs, push-ups and assisted pull-ups.",
+    "Get shoulder clearance before week 1 — ask specifically about incline press, shoulder press, dead hangs, push-ups and assisted pull-ups.",
     "Add a 5-minute shoulder warm-up: light external rotation and scapular push-ups.",
     "Stop rules: stop any exercise if the shoulder slips, feels loose, clicks with pain or dislocates.",
     "Use your real numbers (64 kg, 169 cm). Track weight for two weeks before adjusting calories.",
