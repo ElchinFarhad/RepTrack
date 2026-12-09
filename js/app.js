@@ -199,12 +199,43 @@ function render() {
   renderSyncBadge();
   return scroll;
 }
+// keep progress bars and rings animating across a full re-render (they'd otherwise jump)
+function snapshotBars() {
+  return {
+    bars: [...document.querySelectorAll(".wbar > div")].map((el) => el.style.width),
+    rings: [...document.querySelectorAll(".ring-fg")].map((el) => el.getAttribute("stroke-dasharray")),
+  };
+}
+function animateBars(snap) {
+  if (!snap || reduceMotion()) return;
+  const bars = [...document.querySelectorAll(".wbar > div")], rings = [...document.querySelectorAll(".ring-fg")];
+  const nb = bars.map((el) => el.style.width), nr = rings.map((el) => el.getAttribute("stroke-dasharray"));
+  bars.forEach((el, i) => { if (snap.bars[i] != null) el.style.width = snap.bars[i]; });
+  rings.forEach((el, i) => { if (snap.rings[i] != null) el.setAttribute("stroke-dasharray", snap.rings[i]); });
+  void document.body.offsetWidth; // apply old values, then transition to the new ones
+  requestAnimationFrame(() => {
+    bars.forEach((el, i) => { el.style.width = nb[i]; });
+    rings.forEach((el, i) => { if (nr[i] != null) el.setAttribute("stroke-dasharray", nr[i]); });
+  });
+}
+function reduceMotion() { return matchMedia("(prefers-reduced-motion: reduce)").matches; }
+// soft fade/slide when moving to another tab, day or workout
+function pageIn(dir = 0) {
+  if (reduceMotion()) return;
+  app.classList.remove("page-in", "page-in-l", "page-in-r");
+  void app.offsetWidth;
+  app.classList.add(dir < 0 ? "page-in-l" : dir > 0 ? "page-in-r" : "page-in");
+}
+function go(nextTab) { tab = nextTab; sessionSet("tab", tab); render(); window.scrollTo({ top: 0, behavior: "instant" }); pageIn(); }
+
 function rerender() {
+  const snap = snapshotBars();
   const y = window.scrollY;
   const open = [...document.querySelectorAll(".ed-ex")].filter((el) => el.querySelector(".ed-more[open]")).map((el) => el.querySelector(".ed-name")?.dataset.e);
   render();
   for (const id of open) document.querySelector(`.ed-name[data-e="${id}"]`)?.closest(".ed-ex")?.querySelector(".ed-more")?.setAttribute("open", "");
   window.scrollTo(0, y);
+  animateBars(snap);
 }
 
 function section(title, body, extra = "", id = "") {
@@ -233,9 +264,8 @@ function renderToday() {
 
   html += renderSummary(k);
 
-  if (type !== "rest") html += renderWorkout(k, type);
-  else html += section("Rest day", `<p class="muted">Recovery day. Easy walking is fine. Sleep 7–9 hours and stay hydrated.</p>
-    <p class="muted small">Missed a session? Pick Push, Pull or Legs above to log it today.</p>`);
+  html += `<div id="day-main">${type !== "rest" ? renderWorkout(k, type) : section("Rest day", `<p class="muted">Recovery day. Easy walking is fine. Sleep 7–9 hours and stay hydrated.</p>
+    <p class="muted small">Missed a session? Pick Pull, Push or Legs above to log it today.</p>`)}</div>`;
 
   html += renderSupplements(k);
   html += renderMeals(k);
@@ -944,12 +974,13 @@ document.addEventListener("click", (ev) => {
   const t = ev.target.closest("[data-action], .tabbar button");
   if (!t) return;
   if (t.dataset.tab) {
-    tab = t.dataset.tab; sessionSet("tab", tab); render(); window.scrollTo(0, 0); return;
+    if (tab !== t.dataset.tab) go(t.dataset.tab); else window.scrollTo({ top: 0, behavior: "smooth" });
+    return;
   }
   const a = t.dataset.action, k = curDate;
   switch (a) {
-    case "edit-open": tab = "edit"; sessionSet("tab", tab); render(); window.scrollTo(0, 0); break;
-    case "edit-close": tab = "plan"; sessionSet("tab", tab); render(); window.scrollTo(0, 0); break;
+    case "edit-open": go("edit"); break;
+    case "edit-close": go("plan"); break;
     case "w-add": {
       const pl = editablePlan(), id = "w" + Date.now().toString(36);
       pl.workouts[id] = { name: "New workout", focus: "", exercises: [] };
@@ -997,12 +1028,16 @@ document.addEventListener("click", (ev) => {
         touchPlan(); rerender(); toast("Workouts reset");
       }
       break;
-    case "date": curDate = addDays(curDate, +t.dataset.d); expanded.clear(); render(); break;
-    case "go-today": ev.preventDefault(); curDate = todayKey(); render(); break;
-    case "open-day": curDate = t.dataset.k; tab = "today"; sessionSet("tab", tab); render(); window.scrollTo(0, 0); break;
-    case "set-type":
+    case "date": curDate = addDays(curDate, +t.dataset.d); expanded.clear(); render(); pageIn(+t.dataset.d); break;
+    case "go-today": ev.preventDefault(); { const d = todayKey() < curDate ? -1 : 1; curDate = todayKey(); render(); pageIn(d); } break;
+    case "open-day": curDate = t.dataset.k; go("today"); break;
+    case "set-type": {
+      if (t.classList.contains("on")) break;
       editDay(k, (d) => { if (t.dataset.type === plannedType(k)) delete d.type; else d.type = t.dataset.type; });
-      rerender(); break;
+      rerender();
+      if (!reduceMotion()) document.getElementById("day-main")?.classList.add("fade-in");
+      break;
+    }
     case "tick": {
       const ex = exById(t.dataset.ex), i = +t.dataset.i;
       let nowDone = false;
@@ -1024,6 +1059,10 @@ document.addEventListener("click", (ev) => {
       const isPR = nowDone && prSetIndex(ex.id, k) === i;
       const exDone = nowDone && rec.sets.filter((x) => x.done).length >= rec.sets.length;
       rerender();
+      if (nowDone) {
+        const el = exDone ? document.getElementById("ex-" + ex.id) : document.querySelector(`.tick[data-ex="${ex.id}"][data-i="${i}"]`);
+        el?.classList.add(exDone ? "just-done" : "pop");
+      }
       if (isPR) toast(`🏆 New personal record: ${fmtSet(rec.sets[i])}`);
       if (nowDone && !ex.follow) startRest();
       if (exDone) {
@@ -1033,7 +1072,7 @@ document.addEventListener("click", (ev) => {
       }
       break;
     }
-    case "ex-expand": expanded.add(t.dataset.ex); rerender(); break;
+    case "ex-expand": expanded.add(t.dataset.ex); rerender(); document.getElementById("ex-" + t.dataset.ex)?.classList.add("fade-in"); break;
     case "ex-collapse": expanded.delete(t.dataset.ex); rerender(); break;
     case "add-set": case "del-set": {
       const ex = exById(t.dataset.ex);
@@ -1253,6 +1292,16 @@ function migratePlanV3() {
   pl.v = 3;
   touchPlan();
 }
+
+// No pinch or double-tap zoom: iOS Safari ignores user-scalable=no, so block the gestures too
+for (const ev of ["gesturestart", "gesturechange", "gestureend"]) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+document.addEventListener("touchmove", (e) => { if (e.touches.length > 1 || (e.scale && e.scale !== 1)) e.preventDefault(); }, { passive: false });
+// fade in a section's content only when you open it yourself (not on every re-render)
+document.addEventListener("click", (e) => {
+  const d = e.target.closest("summary")?.parentElement;
+  if (d?.tagName === "DETAILS" && !d.open) { d.classList.add("opening"); setTimeout(() => d.classList.remove("opening"), 400); }
+}, true);
+// (double-tap zoom is turned off in CSS with touch-action: manipulation, so quick double taps still count)
 
 // first run: if never edited, set start date
 if (!data.profile.startDate) { data.profile.startDate = todayKey(); S.saveLocal(data); }

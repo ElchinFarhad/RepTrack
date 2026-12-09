@@ -36,7 +36,8 @@
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-html { -webkit-text-size-adjust: 100%; }
+html { -webkit-text-size-adjust: 100%; touch-action: manipulation; overscroll-behavior-x: none; }
+body { -webkit-font-smoothing: antialiased; }
 body {
   margin: 0;
   background: var(--bg);
@@ -334,3 +335,33 @@ body.timer-on { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-botto
 .chip { transition: background .15s, color .15s; }
 .tick:active, .btn:active, .chip:active { transform: scale(.96); }
 .tick, .btn, .chip { transition: transform .08s; }
+
+/* ---- motion: smooth, quick, and off for "reduce motion" ---- */
+:root { --ease: cubic-bezier(.2, .8, .2, 1); }
+@keyframes pageIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes pageInL { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: none; } }
+@keyframes pageInR { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: none; } }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes pop { 0% { transform: scale(.8); } 55% { transform: scale(1.14); } 100% { transform: scale(1); } }
+@keyframes doneIn { from { opacity: .4; transform: scale(.97); } to { opacity: 1; transform: none; } }
+@keyframes slideUp { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+#app.page-in { animation: pageIn .28s var(--ease); }
+#app.page-in-l { animation: pageInL .26s var(--ease); }
+#app.page-in-r { animation: pageInR .26s var(--ease); }
+.fade-in { animation: fadeIn .25s var(--ease); }
+.tick.pop { animation: pop .32s var(--ease); }
+.exercise.just-done { animation: doneIn .3s var(--ease); }
+.rest:not([hidden]) { animation: slideUp .3s var(--ease); }
+details.opening[open] > :not(summary) { animation: fadeIn .22s var(--ease); }
+.tick { transition: transform .1s var(--ease), background-color .2s, color .2s, border-color .2s; }
+.check, .exercise, .card, .in, .field input, .field textarea { transition: background-color .2s, border-color .2s, color .2s; }
+.ring-fg { transition: stroke-dasharray .5s var(--ease); }
+.wbar > div { transition: width .45s var(--ease); }
+.tabbar button { transition: color .2s, transform .1s var(--ease); }
+.tabbar button svg { transition: transform .2s var(--ease); }
+.tabbar button.active svg { transform: translateY(-1px) scale(1.06); }
+.tabbar button:active, .link:active, .icon-btn:active, .check:active, .cal-d:active, .exercise.folded:active, .small-btn:active { transform: scale(.97); }
+.link, .icon-btn, .check, .cal-d, .exercise.folded, .small-btn { transition: transform .1s var(--ease), background-color .2s, color .2s; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
